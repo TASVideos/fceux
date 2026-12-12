@@ -65,7 +65,8 @@ driver works.</div>
 	<tbody>
 		<tr><td><strong>Auto Scale on Resize</strong></td><td>Stretches the image to fill the window when the window
 		is resized. When off, the image keeps the scale set below and the rest of the window shows the background
-		color (<code>SDL.AutoScale</code>).</td></tr>
+		color (<code>SDL.AutoScale</code>). This applies to all drivers, including Vulkan. If the window is
+		smaller than the configured image size, the image is reduced to fit.</td></tr>
 		<tr><td><strong>Force Aspect Ratio</strong></td><td>Keeps the aspect ratio when scaling and adds bars instead
 		of stretching (<code>SDL.ForceAspect</code>). When on, the window shows <strong>Aspect</strong> and a single
 		<strong>Scale</strong>; when off, it shows <strong>X Scale</strong> and <strong>Y Scale</strong>.</td></tr>

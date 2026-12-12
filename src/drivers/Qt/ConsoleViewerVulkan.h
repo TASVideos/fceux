@@ -50,7 +50,7 @@ protected:
 	void resizeEvent(QResizeEvent *event) override;
 
 private:
-	void calculateViewport(int frameWidth, int frameHeight, int &x, int &y, int &w, int &h);
+	QRect calculateViewport(const QSize &surfaceSize, double dpr);
 	void renderNow(void);
 
 	ConsoleVulkanWindow_t *vulkanWindow;
@@ -64,10 +64,6 @@ private:
 	double aspectY;
 	double xscale;
 	double yscale;
-	int sx;
-	int sy;
-	int rw;
-	int rh;
 	bool forceAspect;
 	bool autoScaleEna;
 	bool linearFilter;

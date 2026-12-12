@@ -70,15 +70,13 @@ public:
 	int frameWidth = 0;
 	int frameHeight = 0;
 	QColor background = Qt::black;
-	bool forceAspect = true;
-	double aspectX = 1.0;
-	double aspectY = 1.0;
 	bool linearFilter = false;
 	bool vsync = true;
 	bool acquireBusy = false;
 	bool presented = false;
 	unsigned int mouseButtonMask = 0;
 	std::function<void()> exposedCallback;
+	std::function<QRect(const QSize &, double)> viewportCallback;
 
 	QString deviceInfo(void) const
 	{
@@ -163,17 +161,10 @@ public:
 		VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
 		df->vkCmdClearColorImage(cb, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &range);
 
-		int x = 0, y = 0, w = (int)extent.width, h = (int)extent.height;
-		if (forceAspect && aspectX > 0.0 && aspectY > 0.0)
-		{
-			double ratio = aspectX / aspectY;
-			if ((double)w / h > ratio)
-				w = (int)(h * ratio);
-			else
-				h = (int)(w / ratio);
-			x = ((int)extent.width - w) / 2;
-			y = ((int)extent.height - h) / 2;
-		}
+		const QRect viewport = viewportCallback(
+			QSize((int)extent.width, (int)extent.height), devicePixelRatio());
+		const int x = viewport.x(), y = viewport.y();
+		const int w = viewport.width(), h = viewport.height();
 		VkImageBlit blit{};
 		blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
 		blit.srcOffsets[1] = { frameWidth, frameHeight, 1 };
@@ -183,7 +174,7 @@ public:
 		df->vkCmdBlitImage(cb, texture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, target,
 			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit,
 			linearFilter ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
-		recordTextOverlay(fs, cb, target, QRect(x, y, w, h));
+		recordTextOverlay(fs, cb, target, viewport);
 		layout(cb, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 		df->vkEndCommandBuffer(cb);
 
@@ -654,7 +645,7 @@ private:
 ConsoleViewVulkan_t::ConsoleViewVulkan_t(QWidget *parent)
 	: QWidget(parent), vulkanWindow(nullptr), windowContainer(nullptr),
 	  bgColor(nullptr), localBuf(nullptr), localBufSize(0), aspectRatio(1.0),
-	  aspectX(1.0), aspectY(1.0), xscale(2.0), yscale(2.0), sx(0), sy(0), rw(256), rh(224),
+	  aspectX(1.0), aspectY(1.0), xscale(2.0), yscale(2.0),
 	  forceAspect(true), autoScaleEna(true), linearFilter(false), vsyncEnabled(true), mouseButtonMask(0),
 	  shuttingDown(false)
 {
@@ -696,6 +687,9 @@ ConsoleViewVulkan_t::ConsoleViewVulkan_t(QWidget *parent)
 		vulkanWindow = new ConsoleVulkanWindow_t(instance);
 		vulkanWindow->vsync = vsyncEnabled;
 		vulkanWindow->exposedCallback = [this]() { queueRedraw(); };
+		vulkanWindow->viewportCallback = [this](const QSize &surfaceSize, double dpr) {
+			return calculateViewport(surfaceSize, dpr);
+		};
 		windowContainer = QWidget::createWindowContainer(vulkanWindow, this);
 		windowContainer->setFocusPolicy(Qt::StrongFocus);
 		layout->addWidget(windowContainer);
@@ -792,9 +786,6 @@ void ConsoleViewVulkan_t::renderNow(void)
 	vulkanWindow->frameWidth = frameWidth;
 	vulkanWindow->frameHeight = frameHeight;
 	vulkanWindow->background = bgColor ? *bgColor : QColor(Qt::black);
-	vulkanWindow->forceAspect = forceAspect;
-	vulkanWindow->aspectX = aspectX;
-	vulkanWindow->aspectY = aspectY;
 	vulkanWindow->linearFilter = linearFilter;
 	vulkanWindow->presented = false;
 	vulkanWindow->render();
@@ -908,12 +899,28 @@ void ConsoleViewVulkan_t::resizeEvent(QResizeEvent *event)
 	gui_draw_area_height = event->size().height();
 }
 
-void ConsoleViewVulkan_t::calculateViewport(int frameWidth, int frameHeight, int &x, int &y, int &w, int &h)
+QRect ConsoleViewVulkan_t::calculateViewport(const QSize &surfaceSize, double dpr)
 {
-	w = width();
-	h = height();
-	if (frameWidth <= 0 || frameHeight <= 0)
-		return;
+	int w = surfaceSize.width();
+	int h = surfaceSize.height();
+	if (!autoScaleEna)
+	{
+		int frameWidth = GL_NES_WIDTH;
+		int frameHeight = GL_NES_HEIGHT;
+		double prescaleX = 1.0, prescaleY = 1.0;
+		if (nes_shm && nes_shm->video.ncol > 0 && nes_shm->video.nrow > 0)
+		{
+			frameWidth = nes_shm->video.ncol;
+			frameHeight = nes_shm->video.nrow;
+			prescaleX = std::max(1, nes_shm->video.xscale);
+			prescaleY = std::max(1, nes_shm->video.yscale);
+		}
+		// Configured scale is relative to NES pixels, not the pre-scaled texture.
+		w = std::min(w, (int)(frameWidth * xscale * dpr / prescaleX));
+		h = std::min(h, (int)(frameHeight * yscale * dpr / prescaleY));
+	}
+	w = std::max(1, w);
+	h = std::max(1, h);
 	if (forceAspect && aspectX > 0.0 && aspectY > 0.0)
 	{
 		double ratio = aspectX / aspectY;
@@ -922,23 +929,17 @@ void ConsoleViewVulkan_t::calculateViewport(int frameWidth, int frameHeight, int
 		else
 			h = (int)(w / ratio);
 	}
-	x = (width() - w) / 2;
-	y = (height() - h) / 2;
-	sx = x;
-	sy = y;
-	rw = w;
-	rh = h;
+	w = std::max(1, w);
+	h = std::max(1, h);
+	return QRect((surfaceSize.width() - w) / 2, (surfaceSize.height() - h) / 2, w, h);
 }
 
 void ConsoleViewVulkan_t::getNormalizedCursorPos(double &x, double &y)
 {
 	QPoint pos = mapFromGlobal(QCursor::pos());
-	int frameWidth = nes_shm ? nes_shm->video.ncol : 256;
-	int frameHeight = nes_shm ? nes_shm->video.nrow : 224;
-	int viewX, viewY, viewWidth, viewHeight;
-	calculateViewport(frameWidth, frameHeight, viewX, viewY, viewWidth, viewHeight);
-	x = std::clamp((double)(pos.x() - viewX) / std::max(1, viewWidth), 0.0, 1.0);
-	y = std::clamp((double)(pos.y() - viewY) / std::max(1, viewHeight), 0.0, 1.0);
+	const QRect viewport = calculateViewport(QWidget::size(), 1.0);
+	x = std::clamp((double)(pos.x() - viewport.x()) / viewport.width(), 0.0, 1.0);
+	y = std::clamp((double)(pos.y() - viewport.y()) / viewport.height(), 0.0, 1.0);
 }
 
 bool ConsoleViewVulkan_t::getMouseButtonState(unsigned int button)
