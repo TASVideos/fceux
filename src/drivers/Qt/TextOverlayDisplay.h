@@ -28,6 +28,7 @@ public:
 		ITEM_LAG,
 		ITEM_RERECORD,
 		ITEM_FPS,
+		ITEM_FRAME_OUTCOMES,
 		ITEM_COUNT
 	};
 
@@ -74,6 +75,7 @@ private:
 	int showLag = 0;
 	int showRerecord = 0;
 	int showFps = 0;
+	int showFrameOutcomes = 0;
 	int updateRate = DEFAULT_UPDATE_RATE_HZ;
 
 	QTimer *timer;

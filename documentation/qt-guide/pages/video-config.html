@@ -27,6 +27,12 @@ Most options take effect immediately. The scaler and the scale values need <stro
 <div class="note">The SDL driver cannot be embedded in the Qt window on Wayland. FCEUX shows a warning and uses
 QPainter instead. Starting FCEUX with <code>QT_QPA_PLATFORM=xcb fceux</code> runs it through XWayland, where the SDL
 driver works.</div>
+<p>Frame-complete viewport notifications use coalesced normal-priority queued delivery. The Vulkan driver
+makes one non-blocking draw attempt from the notification handler, avoiding an extra timer dispatch.
+Unavailable GPU fences or swapchain images
+are retried without waiting in the GUI thread. During fast-forward it uses the newest transferred frame
+instead of draining older frames; with vertical sync off, drawing is limited to approximately 60 Hz.
+Swapchain recreation during resize and driver submission calls can still take time.</p>
 
 <h2 id="emulation">Region and emulation</h2>
 <table>
@@ -111,6 +117,14 @@ are affected by the scaler and linear filter.</p>
 <a href="hotkeys.html">Hotkeys</a>.</p>
 
 <h2 id="text-overlay">Window Text Overlay</h2>
+<p><strong>Frame Outcomes</strong> adds a horizontal row of 32 boxes at the bottom of the viewport, matching
+the history in Frame Timing Statistics: green means a new frame was shown, yellow means the previous frame
+was repeated, and red means an emulated frame was dropped before it could be shown. Oldest outcomes are
+on the left and newest on the right; empty slots are black. Narrow viewports shrink the boxes or show fewer
+of the newest outcomes. Enable it here or in <strong>Options &gt; Window Text Overlay</strong>
+(<code>SDL.TextOverlay.ShowFrameOutcomes</code>, off by default). It updates on each video draw, independent
+of the text update rate, and does not require timing statistics calculations or the timing window to be open.
+The boxes work with all video drivers and are not included in screenshots or AVI recordings.</p>
 <p>This overlay is drawn by the video driver over the whole window, not into the game image. It stays sharp at
 any window size and uses the empty bars beside or above the image when there is room; otherwise it is drawn
 inside the image. The items are <strong>Frame Counter</strong> (with the movie length during a movie),
@@ -119,6 +133,8 @@ inside the image. The items are <strong>Frame Counter</strong> (with the movie l
 (<code>SDL.TextOverlay.ShowFrame</code>, <code>ShowMovie</code>, <code>ShowLag</code>,
 <code>ShowRerecord</code>, <code>ShowFPS</code>). <strong>Update Rate</strong> sets how often the values are
 refreshed: 5, 10 (default), 20 or 30 Hz (<code>SDL.TextOverlay.UpdateRate</code>); lower rates use less CPU.</p>
+<p>Overlay changes do not request video presentations. Updated values and visibility changes appear on the
+next frame draw; while paused, they can remain unchanged on screen until another draw occurs.</p>
 <p>The hotkeys do not change these items. A value that is turned on in both overlays is shown twice. The same
 items are also available in <strong>Options &gt; Window Text Overlay</strong>; see
 <a href="menu-options.html">Options menu</a>.</p>

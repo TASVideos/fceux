@@ -50,6 +50,7 @@
 #include <QUrl>
 #include <QDir>
 #include <QStatusBar>
+#include <QEvent>
 
 #include "../../fceu.h"
 #include "../../fds.h"
@@ -76,6 +77,7 @@
 #include "Qt/VsyncMonitor.h"
 #include "Qt/ColorMenu.h"
 #include "Qt/ConsoleWindow.h"
+
 #include "Qt/InputConf.h"
 #include "Qt/GamePadConf.h"
 #include "Qt/BoardControl.h"
@@ -225,18 +227,6 @@ consoleWin_t::consoleWin_t(QWidget *parent)
 		FCEU_SetGuiMessageHandler( guiMessageToStatusBar );
 	}
 
-	// Text overlay items can be changed from any thread, so redraws are requested on this one
-	ConsoleTextOverlay::instance()->setChangedCallback( [this]()
-	{
-		QMetaObject::invokeMethod( this, [this]()
-		{
-			if ( viewport_Interface )
-			{
-				viewport_Interface->queueRedraw();
-			}
-		}, Qt::QueuedConnection );
-	});
-
 	// Set FCEUX_TEXT_OVERLAY_DEMO=1 to show a few test items on the video
 	if ( qEnvironmentVariableIntValue( "FCEUX_TEXT_OVERLAY_DEMO" ) != 0 )
 	{
@@ -293,7 +283,17 @@ consoleWin_t::consoleWin_t(QWidget *parent)
 	emulatorThread = new emulatorThread_t(this);
 
 	connect(emulatorThread, &QThread::finished, emulatorThread, &QObject::deleteLater);
-	connect(emulatorThread, SIGNAL(frameFinished(void)), this, SLOT(emuFrameFinish(void)), Qt::QueuedConnection);
+	connect(emulatorThread, &emulatorThread_t::frameFinished, this, [this]() {
+		// Coalesce viewport wakeups before they enter the GUI queue. Other subscribers
+		// (such as TAS Editor) still receive every frameFinished signal.
+		if (!frameFinishPending.exchange(true))
+		{
+			QMetaObject::invokeMethod(this, [this]() {
+				frameFinishPending.store(false);
+				emuFrameFinish();
+			}, Qt::QueuedConnection);
+		}
+	}, Qt::DirectConnection);
 	connect(emulatorThread, SIGNAL(loadRomRequest(QString)), this, SLOT(loadRomRequestCB(QString)), Qt::QueuedConnection );
 
 	connect( gameTimer, &QTimer::timeout, this, &consoleWin_t::updatePeriodic );
@@ -5858,6 +5858,15 @@ void consoleWin_t::emuFrameFinish(void)
 //#endif
 
 	transferVideoBuffer(false);
+#ifdef FCEUX_HAS_QT_VULKAN
+	const bool signalDriven = viewport_Interface &&
+		viewport_Interface->driver() == ConsoleViewerBase::VIDEO_DRIVER_VULKAN;
+	if (signalDriven && redrawVideoRequest)
+	{
+		static_cast<ConsoleViewVulkan_t *>(viewport_Interface)->frameReady();
+		redrawVideoRequest = false;
+	}
+#endif
 }
 
 void consoleWin_t::updatePeriodic(void)

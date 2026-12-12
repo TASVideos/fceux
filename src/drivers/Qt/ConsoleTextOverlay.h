@@ -1,6 +1,6 @@
 // ConsoleTextOverlay.h
 //
-// Shared text overlay for all of the Qt video drivers.
+// Shared text and frame-outcome overlay for all of the Qt video drivers.
 //
 // Text is kept as persistent items that any thread can create and update. A video
 // driver hands this object the size of its drawing surface (in device pixels) and
@@ -98,6 +98,9 @@ public:
 	// Once per change, further calls are held back until the next render().
 	void setChangedCallback(std::function<void(void)> cb);
 
+	// A horizontal history of new, repeated and dropped frames at the surface bottom.
+	void setFrameHistoryVisible(bool visible);
+
 	// ---- Driver API, GUI thread only ----
 
 	struct Layer
@@ -155,6 +158,8 @@ private:
 	void markChanged(std::unique_lock<std::mutex> &lock);
 	int  autoScale(int surfaceHeight, double dpr) const;
 	void fillRect(const QRect &r, uint32_t argb);
+	void updateFrameHistory(void);
+	void drawFrameHistory(const QRect &surface, double dpr);
 
 	std::mutex mutex;
 	std::vector<Item> items;
@@ -171,4 +176,6 @@ private:
 	std::vector<uint32_t> pixels;
 	Layer layer;
 	uint64_t itemRevision = 0;
+	bool frameHistoryVisible = false;
+	QString frameHistory;
 };

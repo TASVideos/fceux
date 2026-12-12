@@ -18,6 +18,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 #include "Qt/FrameTimingStats.h"
+#include "Qt/FramePresentHistory.h"
 
 #include <algorithm>
 #include <array>
@@ -278,7 +279,7 @@ private:
 		return 24 + pacingHeight + patternHeight(textWidth);
 	}
 
-	static constexpr int patternSlots = 32;
+	static constexpr int patternSlots = FRAME_PRESENT_HISTORY_SLOTS;
 	int boxSize() const { return std::max(8, fontMetrics().height() - 2); }
 	static constexpr int boxGap = 3;
 	int boxesPerRow(int textWidth) const
@@ -294,14 +295,9 @@ private:
 	}
 	QColor presentColor(char kind) const
 	{
-		QColor color;
-		switch (kind)
-		{
-			case 'N': color = QColor(40, 170, 60); break;
-			case 'R': color = QColor(235, 195, 20); break;
-			case 'D': color = QColor(215, 45, 45); break;
-			default: return QColor();
-		}
+		QColor color = framePresentColor(kind);
+		if (!color.isValid())
+			return color;
 		if (!stats.enabled)
 		{
 			const QColor base = palette().color(QPalette::Base);

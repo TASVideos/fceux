@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QWidget>
 
@@ -21,6 +22,7 @@ public:
 	QString driverInfo(void) override;
 	void reset(void) override;
 	void queueRedraw(void) override;
+	void frameReady(void);
 	int driver(void) override { return VIDEO_DRIVER_VULKAN; }
 	void transfer2LocalBuffer(void) override;
 	QImage getFrameImage(void) override;
@@ -56,6 +58,7 @@ private:
 	ConsoleVulkanWindow_t *vulkanWindow;
 	QWidget *windowContainer;
 	QTimer *drawTimer = nullptr;
+	QElapsedTimer lastPresent;
 	QColor *bgColor;
 	uint32_t *localBuf;
 	uint32_t localBufSize;
@@ -70,7 +73,5 @@ private:
 	bool vsyncEnabled;
 	unsigned int mouseButtonMask;
 	bool shuttingDown;
-	bool retryQueued = false;
-	bool presentLoopQueued = false;
 	bool drawLoadPending = true;
 };

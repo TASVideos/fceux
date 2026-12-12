@@ -327,6 +327,7 @@ class  consoleWin_t : public QMainWindow
 		bool        soundUseGlobalFocus;
 		bool        autoHideMenuFullscreen;
 		bool        redrawVideoRequest;
+		std::atomic<bool> frameFinishPending{false};
 		std::atomic<bool> statusBarMsgRouted;
 
 		std::list <std::string*> romList;

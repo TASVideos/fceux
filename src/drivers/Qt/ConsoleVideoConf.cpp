@@ -246,7 +246,7 @@ ConsoleVideoConfDialog_t::ConsoleVideoConfDialog_t(QWidget *parent)
 		QString tip = tr(info.tip);
 
 		// Movie State has no counterpart in the legacy overlay
-		if ( i != TextOverlayDisplay_t::ITEM_MOVIE )
+		if ( i != TextOverlayDisplay_t::ITEM_MOVIE && i != TextOverlayDisplay_t::ITEM_FRAME_OUTCOMES )
 		{
 			tip += tr("\nThe same value is available in Video Overlay (Legacy). Turning it on in both shows it twice.");
 		}

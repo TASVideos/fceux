@@ -8,6 +8,8 @@
 
 #include "Qt/ConsoleTextOverlay.h"
 #include "Qt/TextOverlayFont.h"
+#include "Qt/FramePresentHistory.h"
+#include "Qt/throttle.h"
 
 //----------------------------------------------------------
 ConsoleTextOverlay::ConsoleTextOverlay(void)
@@ -155,7 +157,72 @@ void ConsoleTextOverlay::setChangedCallback(std::function<void(void)> cb)
 uint64_t ConsoleTextOverlay::revision(void)
 {
 	std::unique_lock<std::mutex> lock(mutex);
+	updateFrameHistory();
 	return itemRevision;
+}
+//----------------------------------------------------------
+void ConsoleTextOverlay::setFrameHistoryVisible(bool visible)
+{
+	std::unique_lock<std::mutex> lock(mutex);
+	if (frameHistoryVisible == visible)
+		return;
+	frameHistoryVisible = visible;
+	markChanged(lock);
+}
+//----------------------------------------------------------
+void ConsoleTextOverlay::updateFrameHistory(void)
+{
+	if (!frameHistoryVisible)
+		return;
+	char pattern[FRAME_PRESENT_HISTORY_SLOTS + 1];
+	getFramePresentPattern(pattern, sizeof(pattern));
+	const QString next = QString::fromLatin1(pattern);
+	if (frameHistory != next)
+	{
+		frameHistory = next;
+		itemsDirty = true;
+		++itemRevision;
+	}
+}
+//----------------------------------------------------------
+void ConsoleTextOverlay::drawFrameHistory(const QRect &surface, double dpr)
+{
+	const int margin = std::max(1, qRound(2 * dpr));
+	const int gap = std::max(1, qRound(2 * dpr));
+	const int available = surface.width() - 2 * margin;
+	const int slotCount = std::min(FRAME_PRESENT_HISTORY_SLOTS, (available + gap) / (3 + gap));
+	if (slotCount <= 0 || surface.height() <= 2 * margin)
+		return;
+	const int box = std::min({std::max(3, qRound(12 * dpr)),
+		(available - (slotCount - 1) * gap) / slotCount, surface.height() - 2 * margin});
+	const int width = slotCount * box + (slotCount - 1) * gap;
+	const int x = (surface.width() - width) / 2;
+	const int y = surface.bottom() + 1 - margin - box;
+	const QByteArray kinds = frameHistory.toLatin1().right(slotCount);
+	const int offset = slotCount - kinds.size();
+	auto solid = [&](const QRect &rect, const QColor &color) {
+		const QRect clipped = rect.intersected(surface);
+		if (!clipped.isEmpty())
+		{
+			fillRect(clipped, color.rgb());
+			layer.solidRects.push_back(clipped);
+		}
+	};
+	for (int slot = 0; slot < slotCount; ++slot)
+	{
+		const QRect rect(x + slot * (box + gap), y, box, box);
+		const QColor color = framePresentColor(slot >= offset ? kinds[slot - offset] : '\0');
+		solid(QRect(rect.left(), rect.top(), box, 1), Qt::gray);
+		if (box > 1)
+			solid(QRect(rect.left(), rect.bottom(), box, 1), Qt::gray);
+		if (box > 2)
+		{
+			solid(QRect(rect.left(), rect.top() + 1, 1, box - 2), Qt::gray);
+			solid(QRect(rect.right(), rect.top() + 1, 1, box - 2), Qt::gray);
+			solid(rect.adjusted(1, 1, -1, -1), color.isValid() ? color : QColor(Qt::black));
+		}
+		layer.textRects.push_back(rect);
+	}
 }
 //----------------------------------------------------------
 void ConsoleTextOverlay::invalidate(void)
@@ -258,6 +325,7 @@ const ConsoleTextOverlay::Layer &ConsoleTextOverlay::render(const QSize &surface
 	std::unique_lock<std::mutex> lock(mutex);
 
 	redrawPending = false;
+	updateFrameHistory();
 
 	const QRect surfaceRect(QPoint(0, 0), surface);
 	QRect img = image.intersected(surfaceRect);
@@ -307,14 +375,18 @@ const ConsoleTextOverlay::Layer &ConsoleTextOverlay::render(const QSize &surface
 
 	const int W = surface.width();
 	const int H = surface.height();
+	const int historyHeight = frameHistoryVisible ? std::max(3, qRound(12 * dpr)) +
+		2 * std::max(1, qRound(2 * dpr)) : 0;
+	const QRect textSurface(0, 0, W, std::max(0, H - historyHeight));
+	const QRect textImage = img.intersected(textSurface);
 
 	const QRect regionRects[5] =
 	{
-		QRect(0, 0, W, img.top()),                                              // REGION_TOP_BAR
-		QRect(0, img.bottom() + 1, W, H - img.bottom() - 1),                    // REGION_BOTTOM_BAR
-		QRect(0, img.top(), img.left(), img.height()),                          // REGION_LEFT_BAR
-		QRect(img.right() + 1, img.top(), W - img.right() - 1, img.height()),   // REGION_RIGHT_BAR
-		img                                                                     // REGION_IMAGE
+		QRect(0, 0, W, textImage.top()),                                      // REGION_TOP_BAR
+		QRect(0, textImage.bottom() + 1, W, textSurface.height() - textImage.bottom() - 1),
+		QRect(0, textImage.top(), textImage.left(), textImage.height()),        // REGION_LEFT_BAR
+		QRect(textImage.right() + 1, textImage.top(), W - textImage.right() - 1, textImage.height()),
+		textImage                                                            // REGION_IMAGE
 	};
 	const int defaultScale = autoScale(H, dpr);
 
@@ -445,12 +517,22 @@ const ConsoleTextOverlay::Layer &ConsoleTextOverlay::render(const QSize &surface
 			}
 		}
 
-		const QRect clipped = rect.intersected(surfaceRect);
+		const QRect clipped = rect.intersected(textSurface);
 
 		if (!clipped.isEmpty())
 		{
 			layer.textRects.push_back(clipped);
 		}
+	}
+	// Keep the text and box rectangles disjoint for Vulkan's opaque transfers.
+	for (QRect &rect : layer.solidRects)
+		rect = rect.intersected(textSurface);
+	layer.solidRects.erase(std::remove_if(layer.solidRects.begin(), layer.solidRects.end(),
+		[](const QRect &rect) { return rect.isEmpty(); }), layer.solidRects.end());
+	if (frameHistoryVisible)
+	{
+		fillRect(QRect(0, textSurface.height(), W, H - textSurface.height()), 0);
+		drawFrameHistory(surfaceRect, dpr);
 	}
 	layer.changed = true;
 	layer.empty = layer.textRects.empty();

@@ -56,6 +56,7 @@ TextOverlayDisplay_t::~TextOverlayDisplay_t(void)
 	overlay->destroyItem(lagItem);
 	overlay->destroyItem(rerecordItem);
 	overlay->destroyItem(fpsItem);
+	overlay->setFrameHistoryVisible(false);
 }
 //----------------------------------------------------------------------------
 void TextOverlayDisplay_t::loadOptions(void)
@@ -65,6 +66,7 @@ void TextOverlayDisplay_t::loadOptions(void)
 	g_config->getOption("SDL.TextOverlay.ShowLag", &showLag);
 	g_config->getOption("SDL.TextOverlay.ShowRerecord", &showRerecord);
 	g_config->getOption("SDL.TextOverlay.ShowFPS", &showFps);
+	g_config->getOption("SDL.TextOverlay.ShowFrameOutcomes", &showFrameOutcomes);
 	g_config->getOption("SDL.TextOverlay.UpdateRate", &updateRate);
 
 	if ((updateRate != 5) && (updateRate != 10) && (updateRate != 20) && (updateRate != 30))
@@ -80,6 +82,7 @@ void TextOverlayDisplay_t::saveOption(const char *name, int value)
 //----------------------------------------------------------------------------
 void TextOverlayDisplay_t::applyOptions(void)
 {
+	ConsoleTextOverlay::instance()->setFrameHistoryVisible(showFrameOutcomes != 0);
 	const bool any = showFrame || showMovie || showLag || showRerecord || showFps;
 
 	timer->setInterval(1000 / updateRate);
@@ -115,6 +118,7 @@ const TextOverlayDisplay_t::ItemInfo &TextOverlayDisplay_t::itemInfo(Item item)
 		{ QT_TR_NOOP("Lag Counter"), QT_TR_NOOP("Show the lag frame count, in red while the game is lagging.") },
 		{ QT_TR_NOOP("Rerecord Count"), QT_TR_NOOP("Show the movie rerecord count while a movie is loaded.") },
 		{ QT_TR_NOOP("FPS"), QT_TR_NOOP("Show the emulation speed in frames per second.") },
+		{ QT_TR_NOOP("Frame Outcomes"), QT_TR_NOOP("Show recent frame outcomes across the bottom of the viewport, oldest to newest: green = new, yellow = repeated, red = dropped. Updates each video draw, independently of the text update rate and timing statistics window.") },
 	};
 	return info[item];
 }
@@ -127,6 +131,7 @@ int *TextOverlayDisplay_t::flagFor(Item item)
 		case ITEM_MOVIE:    return &showMovie;
 		case ITEM_FPS:      return &showFps;
 		case ITEM_LAG:      return &showLag;
+		case ITEM_FRAME_OUTCOMES: return &showFrameOutcomes;
 		default:            return &showRerecord;
 	}
 }
@@ -139,6 +144,7 @@ const char *TextOverlayDisplay_t::optionFor(Item item)
 		case ITEM_MOVIE:    return "SDL.TextOverlay.ShowMovie";
 		case ITEM_FPS:      return "SDL.TextOverlay.ShowFPS";
 		case ITEM_LAG:      return "SDL.TextOverlay.ShowLag";
+		case ITEM_FRAME_OUTCOMES: return "SDL.TextOverlay.ShowFrameOutcomes";
 		default:            return "SDL.TextOverlay.ShowRerecord";
 	}
 }

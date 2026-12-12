@@ -109,6 +109,7 @@ public:
 	void render()
 	{
 		FCEU_PROFILE_FUNC("Viewer Vulkan render");
+		acquireBusy = false;
 		if (!dev || !isExposed() || !pixels || frameWidth <= 0 || frameHeight <= 0 ||
 		    frameWidth > (int)MAX_FRAME_WIDTH || frameHeight > (int)MAX_FRAME_HEIGHT)
 			return;
@@ -116,13 +117,21 @@ public:
 			return;
 
 		FrameSlot &fs = frames[frameIndex];
-		// Only blocks if the GPU is more than FRAMES_IN_FLIGHT frames behind
 		{
-			FCEU_PROFILE_FUNC("Viewer Vulkan wait fence");
-			df->vkWaitForFences(dev, 1, &fs.fence, VK_TRUE, UINT64_MAX);
+			FCEU_PROFILE_FUNC("Viewer Vulkan check fence");
+			const VkResult status = df->vkGetFenceStatus(dev, fs.fence);
+			if (status == VK_NOT_READY)
+			{
+				acquireBusy = true;
+				return;
+			}
+			if (status != VK_SUCCESS)
+			{
+				fprintf(stderr, "FCEUX: Vulkan fence status failed: %d\n", (int)status);
+				return;
+			}
 		}
 
-		acquireBusy = false;
 		uint32_t index = 0;
 		VkResult res = vkAcquireNextImageKHR(dev, swapchain, 0, fs.imageAvailable, VK_NULL_HANDLE, &index);
 		if (res == VK_NOT_READY || res == VK_TIMEOUT)
@@ -748,19 +757,27 @@ void ConsoleViewVulkan_t::queueRedraw(void)
 	FCEU_PROFILE_FUNC("Viewer Vulkan queue redraw");
 	if (shuttingDown || !vulkanWindow || !localBuf)
 		return;
-	if (getTimingMode() == TIMING_MECH_VSYNC && vsyncMonitorActive())
+	if (drawTimer->isActive())
+		return;
+	// FIFO handles display pacing when VSync is on. Without it, bound the GUI
+	// drawing rate during fast-forward rather than drawing every emulated frame.
+	const int delay = !vsyncEnabled && lastPresent.isValid() ?
+		(int)std::max<qint64>(0, 16 - lastPresent.elapsed()) : 0;
+	drawTimer->start(delay);
+}
+
+void ConsoleViewVulkan_t::frameReady(void)
+{
+	FCEU_PROFILE_FUNC("Viewer Vulkan frame ready");
+	if (shuttingDown || !vulkanWindow || !localBuf)
+		return;
+	if (!vsyncEnabled && lastPresent.isValid() && lastPresent.elapsed() < 16)
 	{
-		// A draw already scheduled for this vblank shows the newest frame
-		if (drawTimer->isActive())
-			return;
-		// Leave the GUI thread free for other events until shortly before the vblank
-		int delay = vsyncMonitorDrawDelayMs();
-		if (delay > 0)
-		{
-			drawTimer->start(delay);
-			return;
-		}
+		queueRedraw();
+		return;
 	}
+	// Supersede a retry with one attempt using the newly transferred frame.
+	drawTimer->stop();
 	renderNow();
 }
 
@@ -789,23 +806,24 @@ void ConsoleViewVulkan_t::renderNow(void)
 	vulkanWindow->linearFilter = linearFilter;
 	vulkanWindow->presented = false;
 	vulkanWindow->render();
-	if (vulkanWindow->acquireBusy && !retryQueued)
+	if (vulkanWindow->acquireBusy)
 	{
-		retryQueued = true;
-		QTimer::singleShot(1, this, [this]() { retryQueued = false; renderNow(); });
+		// A single timer owns both redraws and retries; new frame notifications
+		// update localBuf without adding competing callbacks.
+		drawTimer->start(2);
 	}
 	if (vulkanWindow->presented)
 	{
 		drawLoadPending = true;
+		lastPresent.start();
 	}
 	// The emulation thread may skip swaps to hold the frame rate, so in this mode
 	// keep presenting at the display rate even when no new frame arrived. Not needed when
 	// the vblank monitor thread paces the emulation.
 	if (vulkanWindow->presented && vsyncEnabled && getTimingMode() == TIMING_MECH_VSYNC &&
-		!vsyncMonitorActive() && !presentLoopQueued)
+		!vsyncMonitorActive())
 	{
-		presentLoopQueued = true;
-		QTimer::singleShot(0, this, [this]() { presentLoopQueued = false; queueRedraw(); });
+		drawTimer->start(2);
 	}
 }
 
