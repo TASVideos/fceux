@@ -100,7 +100,11 @@ The window position and size are saved, and the window can be part of a
 		only collected while this box is checked; otherwise the <strong>Timing Statistics</strong> table is disabled
 		and the window stops refreshing periodically.
 		The setting is not saved and is off each time FCEUX starts.</td></tr>
-		<tr><td><strong>Reset</strong></td><td>Clears the minimum and maximum values and the late frame count.</td></tr>
+		<tr><td><strong>Samples per average</strong></td><td>Sets the batch size for the average and standard
+		deviation, from 2 to 10,000 samples (default 60). The setting is saved. Changing it clears pending and
+		completed batches, but leaves minimums, maximums and frame counts unchanged.</td></tr>
+		<tr><td><strong>Reset</strong></td><td>Clears the averages, standard deviations, minimum and maximum values,
+		and frame counts.</td></tr>
 		<tr><td><strong>Close</strong></td><td>Closes the window. Closing the window does not stop the
 		measuring.</td></tr>
 	</tbody>
@@ -124,8 +128,12 @@ Reset clears the counts and the boxes. The colors are muted while statistics are
 
 <h2 id="statistics">Timing Statistics</h2>
 <p>While statistics are enabled, the table is refreshed five times per second. Its columns are <strong>Parameter</strong>,
-<strong>Target</strong>, <strong>Current</strong> (last measured value), <strong>Minimum</strong> and
-<strong>Maximum</strong>. Minimum and maximum cover the time since the last Reset.</p>
+<strong>Target</strong>, <strong>Average</strong>, <strong>Std. Dev.</strong>, <strong>Minimum</strong> and
+<strong>Maximum</strong>. Each average and population standard deviation uses a batch of the selected number of
+samples and holds its value until the next batch is complete; both show a dash until the first batch is available.
+Samples are collected separately for frame, video, and signal timing, so their results may update at different rates.
+Resetting or toggling statistics clears the averages and standard deviations. Minimum and maximum cover
+the time since the last Reset. The frame count rows remain cumulative counts, not averages.</p>
 <table>
 	<thead>
 		<tr><th>Parameter</th><th>Description</th></tr>
@@ -146,12 +154,12 @@ Reset clears the counts and the boxes. The colors are muted while statistics are
 		<tr><td><strong>EMU Signal Delay ms</strong></td><td>Delay between the emulator thread signaling a finished
 		frame and the GUI thread receiving it.</td></tr>
 		<tr><td><strong>Frame Late Count</strong></td><td>Number of frames that started more than half a frame
-		later than scheduled. Only the Current column is used.</td></tr>
+		later than scheduled. The count is displayed in the Average column.</td></tr>
 		<tr><td><strong>Frames Repeated</strong></td><td>Number of times the display was refreshed with the previous
-		frame again because no new frame was ready. Only the Current column is used. Normal when the display
+		frame again because no new frame was ready. The count is displayed in the Average column. Normal when the display
 		refresh is faster than the frame rate, for example a 50&nbsp;Hz game on a 60&nbsp;Hz display.</td></tr>
 		<tr><td><strong>Frames Dropped</strong></td><td>Number of emulated frames that were never shown, because a
-		newer frame replaced them first. Target is 0. Only the Current column is used.</td></tr>
+		newer frame replaced them first. Target is 0. The count is displayed in the Average column.</td></tr>
 	</tbody>
 </table>
 
